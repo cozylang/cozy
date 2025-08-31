@@ -8,7 +8,7 @@ var y = 2;
 fn add(a, b) {
   return a + b;
 }
-var f = fn(n) {
+fn f(n) {
   if (n == null) {
     return 0;
   } else {
