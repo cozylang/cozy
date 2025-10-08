@@ -1,18 +1,75 @@
 
 import { CstNode, IToken } from "chevrotain"
 import * as A from "./ast.js"
-import { MiniParser } from './parser.js'
+import { MiniParser } from "./parser.js"
 
 function tokImage(tok?: IToken): string {
   return tok?.image ?? ""
 }
 
+const binaryOperatorOrder = ["Less", "LessEq", "Greater", "GreaterEq"] as const
+
+function first<T>(arr?: T[]): T | undefined {
+  return arr && arr.length ? arr[0] : undefined
+}
+
 // Helper to convert numeric/string token images
 function parseStringLiteral(img: string): string {
-  // Remove quotes and unescape simple escapes
-  const quote = img[0]
   const inner = img.slice(1, -1)
-  return inner.replace(/\\/g, "\\").replace(/\"/g, '"').replace(/\'/g, "'").replace(/\n/g, "\n")
+  let result = ""
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i]
+    if (ch === "\\") {
+      i++
+      const next = inner[i]
+      switch (next) {
+        case "\\": result += "\\"; break
+        case '"': result += '"'; break
+        case "'": result += "'"; break
+        case "n": result += "\n"; break
+        case "r": result += "\r"; break
+        case "t": result += "\t"; break
+        case "b": result += "\b"; break
+        case "f": result += "\f"; break
+        case "v": result += "\v"; break
+        case "0": result += "\0"; break
+        case "u": {
+          const hex = inner.slice(i + 1, i + 5)
+          if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+            result += String.fromCharCode(parseInt(hex, 16))
+            i += 4
+          } else {
+            result += "u"
+          }
+          break
+        }
+        case "x": {
+          const hex = inner.slice(i + 1, i + 3)
+          if (/^[0-9a-fA-F]{2}$/.test(hex)) {
+            result += String.fromCharCode(parseInt(hex, 16))
+            i += 2
+          } else {
+            result += "x"
+          }
+          break
+        }
+        default: result += next ?? ""
+      }
+    } else {
+      result += ch
+    }
+  }
+  return result
+}
+
+function pickBinaryOperator(ctx: any, keys: readonly string[], index: number): A.BinaryOperator {
+  for (const key of keys) {
+    const tokens = ctx[key] as IToken[] | undefined
+    if (tokens && tokens[index]) {
+      return tokens[index].image as A.BinaryOperator
+    }
+  }
+  throw new Error("Missing operator token")
 }
 
 export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).getBaseCstVisitorConstructorWithDefaults() {
@@ -48,7 +105,8 @@ export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).g
 
   varDecl(ctx: any): A.VarDecl {
     const name = tokImage(ctx.Identifier?.[0])
-    const init = ctx.expression ? this.visit(ctx.expression) as A.Expression : undefined
+    const initNode = first<CstNode>(ctx.expression)
+    const init = initNode ? (this.visit(initNode) as A.Expression) : undefined
     return { kind: "VarDecl", name, init }
   }
 
@@ -60,41 +118,42 @@ export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).g
   }
 
   ifStmt(ctx: any): A.IfStmt {
-    const test = this.visit(ctx.expression) as A.Expression
+    const test = this.visit(ctx.expression[0]) as A.Expression
     const consequent = this.visit(ctx.block[0]) as A.BlockStmt
     const alternate = ctx.block[1] ? (this.visit(ctx.block[1]) as A.BlockStmt) : undefined
     return { kind: "IfStmt", test, consequent, alternate }
   }
 
   whileStmt(ctx: any): A.WhileStmt {
-    const test = this.visit(ctx.expression) as A.Expression
+    const test = this.visit(ctx.expression[0]) as A.Expression
     const body = this.visit(ctx.block) as A.BlockStmt
     return { kind: "WhileStmt", test, body }
   }
 
   returnStmt(ctx: any): A.ReturnStmt {
-    const argument = ctx.expression ? (this.visit(ctx.expression) as A.Expression) : undefined
+    const argumentNode = first<CstNode>(ctx.expression)
+    const argument = argumentNode ? (this.visit(argumentNode) as A.Expression) : undefined
     return { kind: "ReturnStmt", argument }
   }
 
   exprStmt(ctx: any): A.ExprStmt {
-    return { kind: "ExprStmt", expression: this.visit(ctx.expression) as A.Expression }
+    return { kind: "ExprStmt", expression: this.visit(ctx.expression[0]) as A.Expression }
   }
 
   expression(ctx: any): A.Expression {
-    return this.visit(ctx.assignment)
+    return this.visit(ctx.assignment[0])
   }
 
   assignment(ctx: any): A.Expression {
     if (ctx.Assign) {
-      const left = this.visit(ctx.equality) as A.Expression
+      const left = this.visit(ctx.equality[0]) as A.Expression
       if (left.kind !== "Identifier") {
         throw new Error("Left-hand side of assignment는 식별자여야 합니다.")
       }
-      const value = this.visit(ctx.expression) as A.Expression
+      const value = this.visit(ctx.expression[0]) as A.Expression
       return { kind: "AssignmentExpr", name: left.name, value }
     }
-    return this.visit(ctx.equality)
+    return this.visit(ctx.equality[0])
   }
 
   equality(ctx: any): A.Expression {
@@ -110,24 +169,8 @@ export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).g
 
   relation(ctx: any): A.Expression {
     let expr = this.visit(ctx.addition[0]) as A.Expression
-    const ops: IToken[] = ([] as IToken[])
-      .concat(ctx.Less ?? [])
-      .concat(ctx.LessEq ?? [])
-      .concat(ctx.Greater ?? [])
-      .concat(ctx.GreaterEq ?? [])
-    // Chevrotain groups ops by alternative; rebuild in order using actual CST structure
-    // Easier: re-scan by interleaving based on number of rhs parts
     for (let i = 1; i < (ctx.addition ?? []).length; i++) {
-      // We cannot reliably read op here; instead, check which token exists at position i-1
-      let op: A.BinaryOperator = "<"
-      const candidates = ["Less", "LessEq", "Greater", "GreaterEq"] as const
-      for (const c of candidates) {
-        const arr = ctx[c] as IToken[] | undefined
-        if (arr && arr[i - 1]) {
-          op = (arr[i - 1].image as any) as A.BinaryOperator
-          break
-        }
-      }
+      const op = pickBinaryOperator(ctx, binaryOperatorOrder, i - 1)
       const right = this.visit(ctx.addition[i]) as A.Expression
       expr = { kind: "BinaryExpr", left: expr, op, right }
     }
@@ -160,7 +203,7 @@ export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).g
     if (ctx.Bang || ctx.Plus || ctx.Minus) {
       const opTok = (ctx.Bang?.[0] ?? ctx.Plus?.[0] ?? ctx.Minus?.[0]) as IToken
       const op = opTok.image as A.UnaryOperator
-      const arg = this.visit(ctx.unary) as A.Expression
+      const arg = this.visit(ctx.unary[0]) as A.Expression
       return { kind: "UnaryExpr", op, argument: arg }
     }
     return this.visit(ctx.call)
@@ -168,28 +211,32 @@ export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).g
 
   call(ctx: any): A.Expression {
     let expr = this.visit(ctx.primary) as A.Expression
-    const argLists = ctx.LParen ?? []
-    for (let i = 0; i < argLists.length; i++) {
-      const args: A.Expression[] = []
-      const exprNode = ctx.expression?.[i * 2] // this is messy; rebuild args differently
-      // Reconstruct args by slicing using commas count. Simpler: rely on primary/call structure:
-      // When there are arguments, Chevrotain stores them in 'expression' and 'expression2' arrays; handle robustly.
-      const allExprs: A.Expression[] = []
-      if (ctx.expression) {
-        const flat = ctx.expression.map((e: any) => this.visit(e) as A.Expression)
-        // But multiple call levels interleave; we cannot disambiguate easily; instead,
-        // we collect arguments for this call using the presence of Comma tokens length at position i.
-      }
-      // Workaround: chevron CST is complex; instead, re-parse arguments by counting the expressions between each LParen..RParen pair via $cstChildrenRange, which we don't have.
-      // To avoid complexity, limit call to a single argument list (no chaining) for now.
-      // If multiple calls are chained, we'll treat as last one only, which is acceptable for demo purposes.
-      // Fall back: If ctx.expression exists, push them all as arguments.
-      if (ctx.expression) {
-        args.push(...ctx.expression.map((e: any) => this.visit(e) as A.Expression))
-      }
+    const suffixes = ctx.callSuffix ?? []
+    suffixes.forEach((suffix: CstNode) => {
+      const args = this.visit(suffix) as A.Expression[]
       expr = { kind: "CallExpr", callee: expr, args }
-    }
+    })
     return expr
+  }
+
+  callSuffix(ctx: any): A.Expression[] {
+    if (!ctx.argList) {
+      return []
+    }
+    return this.visit(ctx.argList[0]) as A.Expression[]
+  }
+
+  argList(ctx: any): A.Expression[] {
+    const args: A.Expression[] = []
+    const firstExpr = first<CstNode>(ctx.expression)
+    if (firstExpr) {
+      args.push(this.visit(firstExpr) as A.Expression)
+    }
+    const rest = ctx.expression2 ?? []
+    rest.forEach((node: CstNode) => {
+      args.push(this.visit(node) as A.Expression)
+    })
+    return args
   }
 
   primary(ctx: any): A.Expression {
@@ -197,13 +244,13 @@ export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).g
       return { kind: "NumberLiteral", value: Number(tokImage(ctx.NumberLiteral[0])) }
     }
     if (ctx.StringLiteral) {
-      return { kind: "StringLiteral", value: eval(tokImage(ctx.StringLiteral[0])) as string }
+      return { kind: "StringLiteral", value: parseStringLiteral(tokImage(ctx.StringLiteral[0])) }
     }
     if (ctx.True) return { kind: "BooleanLiteral", value: true }
     if (ctx.False) return { kind: "BooleanLiteral", value: false }
     if (ctx.Null) return { kind: "NullLiteral" }
     if (ctx.LParen) {
-      const e = this.visit(ctx.expression)
+      const e = this.visit(ctx.expression[0])
       return { kind: "ParenExpr", expression: e as A.Expression }
     }
     if (ctx.Fn) {
@@ -218,7 +265,7 @@ export class ToAstVisitor extends (new (class Dummy extends MiniParser { })()).g
   }
 
   private _paramList(node: any): string[] {
-    const ids = node.children.Identifier ?? []
+    const ids = node?.children.Identifier ?? []
     return ids.map((t: any) => t.image)
   }
 }

@@ -19,6 +19,8 @@ export declare class ToAstVisitor extends ToAstVisitor_base {
     multiplication(ctx: any): A.Expression;
     unary(ctx: any): A.Expression;
     call(ctx: any): A.Expression;
+    callSuffix(ctx: any): A.Expression[];
+    argList(ctx: any): A.Expression[];
     primary(ctx: any): A.Expression;
     private _paramList;
 }

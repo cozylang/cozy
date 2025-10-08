@@ -175,15 +175,23 @@ export class MiniParser extends CstParser {
   public call = this.RULE("call", () => {
     this.SUBRULE(this.primary)
     this.MANY(() => {
-      this.CONSUME(T.LParen)
-      this.OPTION(() => {
-        this.SUBRULE(this.expression)
-        this.MANY2(() => {
-          this.CONSUME(T.Comma)
-          this.SUBRULE2(this.expression)
-        })
-      })
-      this.CONSUME(T.RParen)
+      this.SUBRULE(this.callSuffix)
+    })
+  });
+
+  public callSuffix = this.RULE("callSuffix", () => {
+    this.CONSUME(T.LParen)
+    this.OPTION(() => {
+      this.SUBRULE(this.argList)
+    })
+    this.CONSUME(T.RParen)
+  });
+
+  public argList = this.RULE("argList", () => {
+    this.SUBRULE(this.expression)
+    this.MANY(() => {
+      this.CONSUME(T.Comma)
+      this.SUBRULE2(this.expression)
     })
   });
 

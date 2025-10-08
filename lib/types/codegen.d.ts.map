@@ -1,1 +1,1 @@
-{"version":3,"file":"codegen.d.ts","sourceRoot":"","sources":["../../src/codegen.ts"],"names":[],"mappings":"AACA,OAAO,KAAK,CAAC,MAAM,UAAU,CAAC;AAE9B,wBAAgB,QAAQ,CAAC,OAAO,EAAE,CAAC,CAAC,OAAO,GAAG,MAAM,CA+FnD"}
+{"version":3,"file":"codegen.d.ts","sourceRoot":"","sources":["../../src/codegen.ts"],"names":[],"mappings":"AACA,OAAO,KAAK,CAAC,MAAM,UAAU,CAAA;AAE7B,wBAAgB,QAAQ,CAAC,OAAO,EAAE,CAAC,CAAC,OAAO,GAAG,MAAM,CA+GnD"}

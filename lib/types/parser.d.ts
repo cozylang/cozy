@@ -19,6 +19,8 @@ export declare class MiniParser extends CstParser {
     multiplication: import("chevrotain").ParserMethod<[], import("chevrotain").CstNode>;
     unary: import("chevrotain").ParserMethod<[], import("chevrotain").CstNode>;
     call: import("chevrotain").ParserMethod<[], import("chevrotain").CstNode>;
+    callSuffix: import("chevrotain").ParserMethod<[], import("chevrotain").CstNode>;
+    argList: import("chevrotain").ParserMethod<[], import("chevrotain").CstNode>;
     primary: import("chevrotain").ParserMethod<[], import("chevrotain").CstNode>;
 }
 //# sourceMappingURL=parser.d.ts.map

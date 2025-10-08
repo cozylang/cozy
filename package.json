@@ -3,6 +3,10 @@
   "version": "0.0.1-alpha",
   "types": "./lib/types/index.d.ts",
   "main": "./lib/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest"
+  },
   "dependencies": {
     "chevrotain": "^11.0.3"
   },

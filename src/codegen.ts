@@ -1,99 +1,115 @@
 
-import * as A from "./ast.js";
+import * as A from "./ast.js"
 
 export function generate(program: A.Program): string {
-  const b: string[] = [];
-  const push = (s = "") => b.push(s);
-  const indentStr = (lvl: number) => "  ".repeat(lvl);
+  const lines: string[] = []
+  const indentStr = (lvl: number) => "  ".repeat(lvl)
 
-  function emitStmt(s: A.Statement, lvl: number) {
-    switch (s.kind) {
+  function emitStmt(stmt: A.Statement, lvl: number, sink: string[] = lines) {
+    const indent = indentStr(lvl)
+    switch (stmt.kind) {
       case "VarDecl": {
-        const init = s.init ? " = " + emitExpr(s.init, lvl) : "";
-        push(`${indentStr(lvl)}let ${s.name}${init};`);
-        break;
+        const init = stmt.init ? ` = ${emitExpr(stmt.init, lvl)}` : ""
+        sink.push(`${indent}let ${stmt.name}${init};`)
+        return
       }
       case "FnDecl": {
-        push(`${indentStr(lvl)}const ${s.name} = (${s.params.join(", ")}) => {`);
-        s.body.forEach(child => emitStmt(child, lvl + 1));
-        push(`${indentStr(lvl)}};`);
-        break;
+        sink.push(`${indent}const ${stmt.name} = (${stmt.params.join(", ")}) => {`)
+        stmt.body.forEach(child => emitStmt(child, lvl + 1, sink))
+        sink.push(`${indent}};`)
+        return
       }
       case "IfStmt": {
-        push(`${indentStr(lvl)}if (${emitExpr(s.test, lvl)}) {`);
-        s.consequent.body.forEach(child => emitStmt(child, lvl + 1));
-        push(`${indentStr(lvl)}}`);
-        if (s.alternate) {
-          push(`${indentStr(lvl)}else {`);
-          s.alternate.body.forEach(child => emitStmt(child, lvl + 1));
-          push(`${indentStr(lvl)}}`);
+        sink.push(`${indent}if (${emitExpr(stmt.test, lvl)}) {`)
+        stmt.consequent.body.forEach(child => emitStmt(child, lvl + 1, sink))
+        sink.push(`${indent}}`)
+        if (stmt.alternate) {
+          sink.push(`${indent}else {`)
+          stmt.alternate.body.forEach(child => emitStmt(child, lvl + 1, sink))
+          sink.push(`${indent}}`)
         }
-        break;
+        return
       }
       case "WhileStmt": {
-        push(`${indentStr(lvl)}while (${emitExpr(s.test, lvl)}) {`);
-        s.body.body.forEach(child => emitStmt(child, lvl + 1));
-        push(`${indentStr(lvl)}}`);
-        break;
+        sink.push(`${indent}while (${emitExpr(stmt.test, lvl)}) {`)
+        stmt.body.body.forEach(child => emitStmt(child, lvl + 1, sink))
+        sink.push(`${indent}}`)
+        return
       }
       case "ReturnStmt": {
-        const arg = s.argument ? " " + emitExpr(s.argument, lvl) : "";
-        push(`${indentStr(lvl)}return${arg};`);
-        break;
+        const arg = stmt.argument ? ` ${emitExpr(stmt.argument, lvl)}` : ""
+        sink.push(`${indent}return${arg};`)
+        return
       }
       case "BlockStmt": {
-        push(`${indentStr(lvl)}{`);
-        s.body.forEach(child => emitStmt(child, lvl + 1));
-        push(`${indentStr(lvl)}}`);
-        break;
+        sink.push(`${indent}{`)
+        stmt.body.forEach(child => emitStmt(child, lvl + 1, sink))
+        sink.push(`${indent}}`)
+        return
       }
       case "ExprStmt": {
-        push(`${indentStr(lvl)}${emitExpr(s.expression, lvl)};`);
-        break;
+        sink.push(`${indent}${emitExpr(stmt.expression, lvl)};`)
+        return
       }
     }
   }
 
-  function emitExpr(e: A.Expression, lvl: number): string {
-    switch (e.kind) {
-      case "Identifier": return e.name;
-      case "NumberLiteral": return String(e.value);
-      case "StringLiteral": return JSON.stringify(e.value);
-      case "BooleanLiteral": return e.value ? "true" : "false";
-      case "NullLiteral": return "undefined"; // compile-time rewrite
-      case "UnaryExpr": return `${e.op}${parenIfNeeded(e.argument)}`;
+  function emitExpr(expr: A.Expression, lvl: number): string {
+    switch (expr.kind) {
+      case "Identifier":
+        return expr.name
+      case "NumberLiteral":
+        return String(expr.value)
+      case "StringLiteral":
+        return JSON.stringify(expr.value)
+      case "BooleanLiteral":
+        return expr.value ? "true" : "false"
+      case "NullLiteral":
+        return "undefined"
+      case "UnaryExpr":
+        return `${expr.op}${parenIfNeeded(expr.argument)}`
       case "BinaryExpr": {
-        const op = e.op === "==" ? "===" : e.op === "!=" ? "!==" : e.op;
-        return `${parenIfNeeded(e.left)} ${op} ${parenIfNeeded(e.right)}`;
+        const op = expr.op === "==" ? "===" : expr.op === "!=" ? "!==" : expr.op
+        return `${parenIfNeeded(expr.left)} ${op} ${parenIfNeeded(expr.right)}`
       }
-      case "AssignmentExpr": return `${e.name} = ${emitExpr(e.value, lvl)}`;
-      case "CallExpr": return `${emitExpr(e.callee, lvl)}(${e.args.map(a => emitExpr(a, lvl)).join(", ")})`;
+      case "AssignmentExpr":
+        return `${expr.name} = ${emitExpr(expr.value, lvl)}`
+      case "CallExpr":
+        return `${emitExpr(expr.callee, lvl)}(${expr.args.map(arg => emitExpr(arg, lvl)).join(", ")})`
       case "FnExpr": {
-        const body = blockToString(e.body, lvl);
-        return `(${e.params.join(", ")}) => ${body}`;
+        const body = blockToString(expr.body, lvl)
+        return `(${expr.params.join(", ")}) => ${body}`
       }
-      case "ParenExpr": return `(${emitExpr(e.expression, lvl)})`;
+      case "ParenExpr":
+        return `(${emitExpr(expr.expression, lvl)})`
     }
   }
 
-  function parenIfNeeded(e: A.Expression): string {
-    if (e.kind === "Identifier" || e.kind === "NumberLiteral" || e.kind === "StringLiteral" || e.kind === "BooleanLiteral" || e.kind === "NullLiteral" || e.kind === "CallExpr") {
-      return emitExpr(e, 0);
+  function parenIfNeeded(expr: A.Expression): string {
+    switch (expr.kind) {
+      case "Identifier":
+      case "NumberLiteral":
+      case "StringLiteral":
+      case "BooleanLiteral":
+      case "NullLiteral":
+      case "CallExpr":
+        return emitExpr(expr, 0)
+      default:
+        return `(${emitExpr(expr, 0)})`
     }
-    return `(${emitExpr(e, 0)})`;
   }
 
   function blockToString(stmts: A.Statement[], lvl: number): string {
     if (stmts.length === 1 && stmts[0].kind === "ReturnStmt" && stmts[0].argument) {
-      // Concise body
-      return emitExpr(stmts[0].argument, lvl);
+      return emitExpr(stmts[0].argument, lvl)
     }
-    const inner: string[] = ["{"];
-    stmts.forEach(s => emitStmt(s, lvl + 1));
-    inner.push(`${"  ".repeat(lvl)}}`);
-    return inner.join("\n");
+    const buffer: string[] = []
+    buffer.push("{")
+    stmts.forEach(stmt => emitStmt(stmt, lvl + 1, buffer))
+    buffer.push(`${indentStr(lvl)}}`)
+    return buffer.join("\n")
   }
 
-  program.body.forEach(s => emitStmt(s, 0));
-  return b.join("\n");
+  program.body.forEach(stmt => emitStmt(stmt, 0, lines))
+  return lines.join("\n")
 }
